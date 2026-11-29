@@ -48,6 +48,6 @@ These buttons change what the big screen and `?room=1` phones show. Everyone on 
 - **humain.au fails:** use the backup address.
 
 ## After the event
-- Set `minInstances` to 0 in `functions/src/index.ts` and redeploy, to stop the small idle cost of the warm join function.
+- The join function is not kept warm (`minInstances: 0` in `functions/src/index.ts`). Before another live event set it to 1 and redeploy, then set it back afterwards.
 - Do not run the wipe command again: predictions must stay until New Year.
 - Roll back to v1 if ever needed: git tag `v1-live` (redeploy rules and Functions from it, and revert `main`).

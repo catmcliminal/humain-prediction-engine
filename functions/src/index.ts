@@ -18,8 +18,9 @@ export const onPredictionCreated = onValueCreated({ ref: '/games/{game}/predicti
 
 /**
  * Approves or rejects a new nickname. Database-triggered, so it needs no public HTTP access.
- * One instance stays warm so joining is quick on the night. Set minInstances to 0 after the event to stop the idle cost.
+ * No instance is kept warm, to avoid idle cost. Before a live event set minInstances to 1 and redeploy, so a room
+ * can join quickly; set it back to 0 afterwards.
  */
-export const onPlayerJoined = onValueCreated({ ref: '/games/{game}/players/{uid}/name', region, minInstances: process.env.FUNCTIONS_EMULATOR ? 0 : 1 }, async (e) => {
+export const onPlayerJoined = onValueCreated({ ref: '/games/{game}/players/{uid}/name', region, minInstances: 0 }, async (e) => {
   await approvePlayer(db(), e.params.game, e.params.uid);
 });
