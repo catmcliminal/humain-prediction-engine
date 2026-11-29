@@ -8,7 +8,7 @@ import { cleanPrediction, predictionError } from '../shared/text';
 import type { Answer, StateName, Vote } from '../shared/types';
 import { verdictBuzz } from '../ui/juice';
 import { SFX } from '../ui/sound';
-import { levelColor, ship, sprite } from '../ui/sprites';
+import { levelColor, mothershipSvg, ship, sprite } from '../ui/sprites';
 import { paint, paintList } from '../ui/paint';
 import { announce, toast } from '../ui/toast';
 import { $, esc, vibrate } from '../ui/util';
@@ -342,9 +342,10 @@ export function mountPhone(root: HTMLElement, store: Store) {
     const top = leader(everything);
     $('#spot').hidden = !top || P.one;
     if (top) {
+      // A new leader flies in.
+      if ($('#spot').dataset.id !== top.id) { const el = $('#spot'); el.classList.remove('fly'); void el.offsetWidth; el.classList.add('fly'); }
       $('#spot').dataset.id = top.id;
-      $('#spot').style.setProperty('--lc', levelColor(top.level!));
-      paint($('#spot'), `${sprite(top.level!, 5)}<span><b class="px">WILDEST SO FAR</b><i>${esc(top.text)}</i><small style="color:${esc(top.color)}">${esc(top.author)}</small></span>`);
+      paint($('#spot'), `${mothershipSvg(7)}<span><b class="px">WILDEST SO FAR</b><i>${esc(top.text)}</i><small><em style="color:${esc(top.color)}">${esc(top.author)}</em><em style="color:${levelColor(top.level!)}">${LEVELS[top.level! - 1]} ${top.avg!.toFixed(1)} · ${top.total} RATINGS</em></small></span>`);
     }
     const pool = P.sort === 'mine' ? board(s, P.isFlagged, store.me) : everything;
     const list = browse(pool, P.sort, store.me, (id) => !!s.votes[id]?.[store.me]);

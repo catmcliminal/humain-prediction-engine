@@ -154,12 +154,20 @@ p.empty:not(.px){font-family:var(--tx);font-size:22px;line-height:1.15}
 .ship-lbl{margin-top:22px}
 .linkbtn{display:block;width:100%;min-height:44px;margin-top:12px;font-size:10px;color:var(--c);text-decoration:underline;text-underline-offset:4px}
 .linkbtn:empty{display:none}
-.spot{--lc:var(--y);display:flex;align-items:center;gap:16px;width:100%;text-align:left;border:3px solid var(--lc);background:rgba(11,4,32,.95);box-shadow:0 0 18px color-mix(in srgb,var(--lc) 45%,transparent);padding:14px;margin-bottom:14px;font-family:var(--tx)}
-.spot>.spr{filter:drop-shadow(0 0 8px var(--lc));animation:hop 1.2s steps(2) infinite}
-.spot span{min-width:0}
+/* The mothership carries the wildest prediction. */
+.spot{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;text-align:left;margin-bottom:16px;padding:0;font-family:var(--tx);overflow:hidden}
+.spot>.spr{flex:none;width:150px;height:auto;margin-top:6px;filter:drop-shadow(0 0 10px rgba(201,195,255,.6));animation:hover 5s ease-in-out infinite alternate}
+@keyframes hover{from{transform:translate(-40px,2px)}to{transform:translate(40px,-4px)}}
+.ms-ship .lt{animation:lt 1.2s steps(2) infinite}
+.ms-ship .lt:nth-of-type(2n){animation-delay:.6s}
+@keyframes lt{50%{fill:#05010f}}
+.spot span{display:block;width:100%;min-width:0;border:3px solid var(--g);background:rgba(11,4,32,.95);box-shadow:inset 0 0 14px rgba(57,255,20,.25),0 0 18px rgba(57,255,20,.35);padding:12px 14px}
 .spot b{display:block;font-weight:normal;font-size:10px;color:var(--y);margin-bottom:6px}
 .spot i{display:block;font-style:normal;font-size:26px;line-height:1.05;overflow-wrap:anywhere}
-.spot small{display:block;font-size:18px;margin-top:4px}
+.spot small{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:18px;margin-top:6px}
+.spot em{font-style:normal}
+.spot.fly{animation:msin 1s cubic-bezier(.2,.8,.3,1)}
+@keyframes msin{from{transform:translateX(-100%)}}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .sorts{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding:2px;scrollbar-width:none}
 .sorts button,.modes button{font-size:10px;padding:0 10px;min-height:44px;border:2px solid var(--line);background:rgba(5,1,15,.8);color:var(--dim);white-space:nowrap}
@@ -203,6 +211,9 @@ p.empty:not(.px){font-family:var(--tx);font-size:22px;line-height:1.15}
   .toolbar{justify-content:space-between;position:sticky;top:66px;z-index:3;background:var(--bg);padding:10px 0;margin-bottom:12px}
   .modes{width:auto}
   .sorts{flex-wrap:wrap;overflow:visible}
+  .spot{flex-direction:row;gap:24px;padding:0 4px}
+  .spot>.spr{width:clamp(130px,12vw,200px);margin:0 40px;animation-duration:7s}
+  .spot span{flex:1;width:auto}
   .feed{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
   .feed .pred-head{padding:10px 12px;gap:12px}
   .feed .pred-head>.spr{width:42px;height:32px}
