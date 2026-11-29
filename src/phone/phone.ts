@@ -97,6 +97,7 @@ export function mountPhone(root: HTMLElement, store: Store) {
         <p class="over px" id="v-locked" hidden>LOCKED. SEE YOU IN 2027.</p>
       </aside>
       <section class="board" id="v-board" aria-label="Predictions">
+        <p class="shiptext"><b class="px">MOTHERSHIP:</b> send the wildest predictions into orbit. Highest rated prediction wins.</p>
         <button type="button" class="spot" id="spot" hidden></button>
         <div class="toolbar">
           <div class="sorts" id="sorts" role="group" aria-label="Sort and filter">${SORTS.map((k) => `<button type="button" data-sort="${k}">${SORT_LABEL[k]}</button>`).join('')}</div>
@@ -340,7 +341,9 @@ export function mountPhone(root: HTMLElement, store: Store) {
     if (!P.isFlagged) return;
     const everything = board(s, P.isFlagged);
     const top = leader(everything);
-    $('#spot').hidden = !top || P.one;
+    $('#spot').hidden = !top;
+    // Smaller in one-by-one view, so the card and its buttons stay close to the top.
+    $('#spot').classList.toggle('compact', P.one);
     if (top) {
       // A new leader flies in.
       if ($('#spot').dataset.id !== top.id) { const el = $('#spot'); el.classList.remove('fly'); void el.offsetWidth; el.classList.add('fly'); }
