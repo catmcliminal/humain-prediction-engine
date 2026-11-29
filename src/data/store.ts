@@ -45,7 +45,7 @@ export class Store {
   joinVerdict: { ok?: boolean; rejected?: string; ts?: number } | null = null;
   private t: ReturnType<typeof setTimeout> | undefined;
 
-  /** When this device last opened the room's QR link (0 = never). Kept so a reload stays in the room. */
+  /** When this device last opened the room link (0 = never). Kept so a reload stays in the room. */
   private roomAt = Store.readRoom();
   private static readRoom() {
     const key = `pe-room-${config.gameId}`, url = new URL(location.href);
@@ -251,7 +251,7 @@ export class Store {
   submit(text: string) {
     const id = push(this.r('predictions')).key as string;
     return update(ref(this.db, this.base), {
-      [`predictions/${id}`]: { pid: this.me, text, ts: serverTimestamp(), ...(this.inRoom() ? { room: true } : {}) },
+      [`predictions/${id}`]: { pid: this.me, text, ts: serverTimestamp() },
       [`players/${this.me}/lastPost`]: serverTimestamp(),
     });
   }

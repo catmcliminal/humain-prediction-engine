@@ -1,5 +1,5 @@
-import { phoneState, seedDue } from '../src/shared/game';
-import { ROOM_MS, roomUrl, stillInRoom } from '../src/shared/room';
+import { phoneState, seedDue, browse } from '../src/shared/game';
+import { ROOM_MS, stillInRoom } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import { FREEZE_AT } from '../src/shared/constants';
 import { leader, mostLikely, board, mythBusters, pointsFor, rising, stateAt, topCyber } from '../src/shared/game';
@@ -109,11 +109,10 @@ describe('approval', () => {
   it('still holds a flagged room prediction', () => {
     expect(board(s, () => true).map((x) => x.id)).toEqual(['ok']);
   });
-  it('keeps the room marker for the event only', () => {
+  it('keeps the room link in effect for the day only', () => {
     expect(stillInRoom(1000, 1000 + ROOM_MS - 1)).toBe(true);
     expect(stillInRoom(1000, 1000 + ROOM_MS)).toBe(false);
     expect(stillInRoom(0, 5)).toBe(false);
-    expect(roomUrl('https://x/y/')).toBe('https://x/y/?room=1');
   });
 });
 
@@ -139,4 +138,25 @@ describe('headline deck', () => {
     for (const [seed, card] of Object.entries(deck.seedIds)) expect((deck.key as Record<string, { seed?: string }>)[card].seed).toBe(seed);
   });
   it('contains no em dashes', () => { expect(JSON.stringify(deck)).not.toContain('—'); });
+});
+
+describe('browsing views', () => {
+  const item = (id: string, pid: string, ts: number, avg: number | null, total = avg === null ? 0 : 1, cyber = 0) =>
+    ({ id, pid, ts, text: id, author: pid, color: '#00e5ff', avg, level: avg === null ? null : Math.round(avg), total, cyber, pending: false });
+  const items = [item('a', 'me', 1, 2), item('b', 'x', 2, 5, 3, 1), item('c', 'y', 3, null), item('d', 'z', 4, 1, 2, 4)];
+  const ids = (key: Parameters<typeof browse>[1], rated: string[] = []) => browse(items, key, 'me', (id) => rated.includes(id)).map((x) => x.id);
+
+  it('sorts newest, wildest and most likely, with unrated last', () => {
+    expect(ids('new')).toEqual(['d', 'c', 'b', 'a']);
+    expect(ids('wildest')).toEqual(['b', 'a', 'd', 'c']);
+    expect(ids('likely')).toEqual(['d', 'a', 'b', 'c']);
+  });
+  it('offers what is left to rate, least rated first, never your own', () => {
+    expect(ids('torate')).toEqual(['c', 'd', 'b']);
+    expect(ids('torate', ['c', 'b'])).toEqual(['d']);
+  });
+  it('filters to tagged and to your own', () => {
+    expect(ids('cyber')).toEqual(['d', 'b']);
+    expect(ids('mine')).toEqual(['a']);
+  });
 });

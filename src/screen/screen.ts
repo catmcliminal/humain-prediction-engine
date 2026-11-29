@@ -1,11 +1,9 @@
-import qrcode from 'qrcode-generator';
 import './screen.css';
 import { brand } from '../brand.config';
 import type { Store } from '../data/store';
 import { ANSWER_WINDOW_MS, LEVELS } from '../shared/constants';
 import { loadFlagger } from '../shared/flags';
 import { board, leader, mostLikely, mythBusters, newest, rising, topCyber, type BoardItem } from '../shared/game';
-import { roomUrl } from '../shared/room';
 import type { StateName } from '../shared/types';
 import { slam } from '../ui/juice';
 import { SFX } from '../ui/sound';
@@ -15,7 +13,9 @@ import { $, esc } from '../ui/util';
 import { flyer, mothership, results } from './effects';
 
 const ROTATE_MS = 8000;
-const PER_PAGE = 4;
+const FINAL_COUNT = 12;
+/** Smallest comfortable card as a share of the window (with a floor in pixels), used to work out how many fit. */
+const CARD_W = { share: 0.19, min: 280 }, CARD_H = { share: 0.16, min: 115 };
 
 /** The projector view. Read-only: it writes nothing. Rotation here never removes anything from the database. */
 export function mountScreen(root: HTMLElement, store: Store) {
@@ -24,15 +24,15 @@ export function mountScreen(root: HTMLElement, store: Store) {
 
   root.innerHTML = `
   <header class="sh"><div><div class="presents px">${esc(brand.presentsLine)}</div><h1>${esc(brand.title.first)} <em>${esc(brand.title.second)}</em></h1></div>
-    <div class="stats"><div class="stat"><b id="st-p">0</b><span>PLAYERS</span></div><div class="stat"><b id="st-n">0</b><span>PREDICTIONS</span></div><div class="stat"><b id="st-v">0</b><span>RATINGS</span></div></div><button id="snd" class="snd px"></button></header>
+    <div class="stats"><div class="stat"><b id="st-p">0</b><span>PLAYERS</span></div><div class="stat"><b id="st-n">0</b><span>PREDICTIONS</span></div><div class="stat"><b id="st-v">0</b><span>RATINGS</span></div></div><a class="snd px play" href="${esc(brand.basePath)}#predictions">RATE THEM</a><button id="snd" class="snd px"></button></header>
   <div class="sm"><div class="main"><div id="mother" hidden></div><div id="stage" class="stage"></div><div id="results" class="stage center wide" hidden></div></div>
     <aside class="side">
-      <div class="join"><div id="qr" aria-hidden="true"></div><p>JOIN ON YOUR PHONE<b id="url"></b></p></div>
+      <div class="join"><p>JOIN AT<a id="url"></a></p></div>
       <div id="sidebox"></div>
     </aside></div>
   <div id="conn" class="conn px" role="status" hidden></div>`;
   $('#url').textContent = brand.joinUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  try { $('#qr').innerHTML = qrSvg(roomUrl(brand.joinUrl)); } catch { $('#qr').hidden = true; } // the URL text remains
+  $<HTMLAnchorElement>('#url').href = brand.joinUrl;
 
   const drawMother = mothership($('#mother'));
   const board10 = results($('#results'));
@@ -76,6 +76,15 @@ export function mountScreen(root: HTMLElement, store: Store) {
     <p class="pm"><span style="color:${esc(x.color)}">${esc(x.author)}</span>${x.level ? `${sprite(x.level, 3)}<b style="color:${levelColor(x.level)}">${LEVELS[x.level - 1]} ${x.avg!.toFixed(1)} · ${x.total}</b>` : '<b>NOT RATED YET</b>'}${x.cyber ? `<i class="cybertxt px">CB ${x.cyber}</i>` : ''}</p></article>`;
   const title = (big: string, small = '') => `<div class="center">${mothershipSvg(14)}<h2 class="mega px">${big}</h2>${small ? `<p class="sub">${small}</p>` : ''}</div>`;
 
+  /** As many cards as the screen has room for. A narrow window scrolls instead, so it lists them all. */
+  function fit(n: number) {
+    if (innerWidth <= 900) return { cols: 1, rows: n, size: n };
+    const stage = $('#stage');
+    const cols = Math.max(2, Math.floor(stage.clientWidth / Math.max(CARD_W.min, innerWidth * CARD_W.share)));
+    const rows = Math.max(2, Math.floor((stage.clientHeight - 60) / Math.max(CARD_H.min, innerHeight * CARD_H.share)));
+    return { cols, rows, size: cols * rows };
+  }
+
   /** New and rising predictions interleaved, shown a page at a time. */
   function ticker(items: BoardItem[]) {
     const mix = new Map<string, BoardItem>();
@@ -83,8 +92,11 @@ export function mountScreen(root: HTMLElement, store: Store) {
     for (let i = 0; i < b.length; i++) for (const x of [b[i], a[i]]) if (x) mix.set(x.id, x);
     const list = [...mix.values()];
     if (!list.length) return title('WHAT HAPPENS IN 2027?', 'Write your prediction on your phone.');
-    const pages = Math.ceil(list.length / PER_PAGE), page = Math.floor(store.now() / ROTATE_MS) % pages;
-    return `<h2 class="kicker px">WHAT HAPPENS IN 2027?</h2><div class="grid">${list.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE).map(predCard).join('')}</div>`;
+    const { cols, rows, size } = fit(list.length);
+    const pages = Math.ceil(list.length / size), page = Math.floor(store.now() / ROTATE_MS) % pages;
+    const shown = list.slice(page * size, (page + 1) * size);
+    if (pages > 1) shown.push(...list.slice(0, size - shown.length)); // a short last page is topped up from the start
+    return `<h2 class="kicker px">WHAT HAPPENS IN 2027?${pages > 1 ? ` <small>${page + 1} OF ${pages}</small>` : ''}</h2><div class="grid" style="--cols:${cols};--rows:${rows}">${shown.map(predCard).join('')}</div>`;
   }
 
   function quiz() {
@@ -106,11 +118,12 @@ export function mountScreen(root: HTMLElement, store: Store) {
 
   function stage(state: StateName, items: BoardItem[], joined: number) {
     if (state === 'ARRIVAL') return title('JOIN NOW', `${joined} player${joined === 1 ? '' : 's'} in. How much attention were you paying to the AI news in 2026?`);
-    if (state === 'PAUSED') return title('BACK AT 5', 'Scan the code to play.');
+    if (state === 'PAUSED') return title('BACK AT 5', 'Join at the address on screen.');
     if (state === 'LIVE_QUIZ') return quiz();
     if (state === 'PREDICT') return ticker(items);
-    const likely = mostLikely(items).slice(0, PER_PAGE);
-    return `<h2 class="kicker px">FINAL BOARD: MOST LIKELY</h2><div class="grid">${likely.map(predCard).join('') || '<p class="sub">Locked. See you in 2027.</p>'}</div>`;
+    const { cols, rows, size } = fit(FINAL_COUNT);
+    const likely = mostLikely(items).slice(0, Math.min(FINAL_COUNT, size));
+    return `<h2 class="kicker px">FINAL BOARD: MOST LIKELY</h2><div class="grid" style="--cols:${cols};--rows:${rows}">${likely.map(predCard).join('') || '<p class="sub">Locked. See you in 2027.</p>'}</div>`;
   }
 
   function render() {
@@ -141,14 +154,4 @@ export function mountScreen(root: HTMLElement, store: Store) {
   store.on(render);
   setInterval(render, 500);
   render();
-}
-
-function qrSvg(text: string) {
-  const qr = qrcode(0, 'M');
-  qr.addData(text);
-  qr.make();
-  const n = qr.getModuleCount();
-  let r = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) r += `<rect x="${x}" y="${y}" width="1.02" height="1.02"/>`;
-  return `<svg viewBox="0 0 ${n} ${n}" width="100%" height="100%" fill="${brand.colors.level1}" shape-rendering="crispEdges">${r}</svg>`;
 }

@@ -4,7 +4,7 @@ Christmas meetup, Friday 27 November 2026, 5:00 to 5:10pm, half two running into
 
 | View | Address | Who |
 |---|---|---|
-| Phone | https://humain.au/predictionengine2027/ | the room (QR code) |
+| Players | https://humain.au/predictionengine2027/ | anyone, phone or computer |
 | Big screen | https://humain.au/predictionengine2027/#screen | projector laptop, full screen (Ctrl+Cmd+F) |
 | Host panel | https://humain.au/predictionengine2027/host | you; unlock with your host word |
 
@@ -16,13 +16,13 @@ Backup address: https://humain-predictionengine.netlify.app/predictionengine2027
    cd ~/Downloads/humain-prediction-engine && for p in answers answered revealed opened show; do npx firebase database:remove /games/ai-2027/$p --project predictionengine-46f43 --force; done
    ```
    Do not remove the whole game: that deletes the predictions collected so far.
-2. Open the big screen. It shows **JOIN NOW** and the QR code. **Click the CLICK FOR SOUND button (top right) so it reads SOUND ON**, and turn the laptop volume up. Do this again after any reload. Keep "reduce motion" off on that laptop, or the animations will not play.
+2. Open the big screen. It shows **JOIN NOW** and the address. **Click the CLICK FOR SOUND button (top right) so it reads SOUND ON**, and turn the laptop volume up. Do this again after any reload. Keep "reduce motion" off on that laptop, or the animations will not play.
 3. Open the host panel on your phone and unlock it. The state shows **ARRIVAL**.
-4. Scan the big screen's QR code with a phone on mobile data. Only this code (or the address ending `?room=1`) makes predictions appear live.
+4. To run the live quiz, players open the address ending `?room=1` so their screen follows yours. Check it on a phone on mobile data.
 5. Laptop on power, sleep and notifications off.
 
 ## The show (host panel buttons)
-These buttons change what the big screen and room phones show. Phones that joined by the ordinary link stay on the prediction board throughout, so the public game never pauses. Only **FREEZE** closes it for everyone.
+These buttons change what the big screen and `?room=1` phones show. Everyone on the ordinary link stays on the prediction board throughout, so the public game never pauses. Only **FREEZE** closes it for everyone.
 
 | When | Tap | The room sees |
 |---|---|---|
@@ -38,8 +38,7 @@ These buttons change what the big screen and room phones show. Phones that joine
 - **False start:** RESET QUIZ (tap twice). Wipes live answers and scores; warm-up scores stay.
 - **A card falls flat:** ALL CARDS, then SHOW a reserve card.
 - **FREEZE** (tap twice) locks the board early. PREDICT reopens it. The real freeze is automatic at midnight on New Year's Eve, Sydney time.
-- **Moderation:** predictions from phones that scanned the big screen's code appear live. All others show as WAITING until you tap APPROVE (or HIDE). Flagged predictions are hidden and listed first with FLAGGED. RESTORE or leave hidden. HIDE anything else.
-- **Someone in the room is stuck on WAITING:** ask them to scan the big screen's code again, then post. Approve anything already sent.
+- **Moderation:** every new prediction shows as WAITING until you tap APPROVE (or HIDE). Check the host panel regularly. Flagged predictions are hidden and listed first with FLAGGED. RESTORE or leave hidden. HIDE anything else.
 
 ## If something goes wrong
 - **Wi-Fi drops:** screens show RECONNECTING and recover by themselves. Ask people to use mobile data. Tether the projector laptop if needed.

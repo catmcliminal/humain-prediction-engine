@@ -52,12 +52,12 @@ export function mythBusters(s: GameState, isFlagged: (t: string) => boolean = ()
 /** total = ratings received; avg and level (the rounded average) are null until someone rates it. */
 export interface BoardItem extends Prediction { id: string; author: string; color: string; total: number; avg: number | null; level: number | null; cyber: number; pending: boolean }
 
-/** A public prediction (not from the room) that the host has neither approved nor hidden. */
+/** A prediction (other than a launch-event one) that the host has neither approved nor hidden. */
 export const awaiting = (s: GameState, id: string, p: Prediction) => !p.seed && !p.room && !s.restored[id] && !s.hidden[id];
 
 /**
- * Predictions that may be shown: not hidden, and either a seed, approved by the host (restored), or posted in the
- * room and not flagged. Pass `me` to also include that player's own predictions still awaiting approval.
+ * Predictions that may be shown: not hidden, and either a seed, approved by the host (restored), or an unflagged
+ * one from the launch event. Pass `me` to also include that player's own predictions still awaiting approval.
  */
 export function board(s: GameState, isFlagged: (t: string) => boolean = () => false, me?: string): BoardItem[] {
   return Object.entries(s.preds)
@@ -89,3 +89,20 @@ export const leader = (items: BoardItem[]) =>
 export const mostLikely = (items: BoardItem[]) =>
   items.filter((x) => x.total >= FINAL_MIN_RATINGS).sort((a, b) => a.avg! - b.avg! || b.total - a.total || a.ts - b.ts);
 export const topCyber = (items: BoardItem[], n = 5) => items.filter((x) => x.cyber > 0).sort((a, b) => b.cyber - a.cyber || b.ts - a.ts).slice(0, n);
+
+export const SORTS = ['new', 'wildest', 'likely', 'torate', 'cyber', 'mine'] as const;
+export type SortKey = (typeof SORTS)[number];
+/**
+ * The browsing views. torate: other people's predictions this player has not rated, least rated first.
+ * cyber: only the tagged ones. mine: this player's own. Unrated predictions sit last in wildest and likely.
+ */
+export function browse(items: BoardItem[], key: SortKey, me: string, rated: (id: string) => boolean): BoardItem[] {
+  const recent = newest(items);
+  const byAvg = (dir: 1 | -1) => recent.sort((a, b) =>
+    Number(a.avg === null) - Number(b.avg === null) || dir * ((a.avg ?? 0) - (b.avg ?? 0)) || b.total - a.total);
+  if (key === 'wildest') return byAvg(-1);
+  if (key === 'likely') return byAvg(1);
+  if (key === 'torate') return recent.filter((x) => x.pid !== me && !rated(x.id)).sort((a, b) => a.total - b.total);
+  if (key === 'cyber') return recent.filter((x) => x.cyber > 0).sort((a, b) => b.cyber - a.cyber);
+  return key === 'mine' ? recent.filter((x) => x.pid === me) : recent;
+}

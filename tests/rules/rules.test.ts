@@ -96,14 +96,13 @@ describe('answers stay secret', () => {
 });
 
 describe('predictions, votes and tags', () => {
-  it('public play stays open while the room is elsewhere, and closes on a freeze', async () => {
-    const send = (id: string, extra: object = {}) => db(live, 'alice').ref(G).update({
-      [`predictions/${id}`]: { pid: 'alice', text: 'a perfectly valid prediction', ts: TS, ...extra }, [`players/alice/lastPost`]: TS,
+  it('play stays open whatever the host shows, and closes on a freeze', async () => {
+    const send = (id: string) => db(live, 'alice').ref(G).update({
+      [`predictions/${id}`]: { pid: 'alice', text: 'a perfectly valid prediction', ts: TS }, [`players/alice/lastPost`]: TS,
     });
     for (const [i, name] of ['ARRIVAL', 'PAUSED', 'LIVE_QUIZ', 'QUIZ_RESULTS'].entries()) {
       await state(name);
       await seed(live, { [`${G}/players/alice/lastPost`]: 1 });
-      await assertFails(send(`r${i}`, { room: true }));
       await assertSucceeds(send(`p${i}`));
       await assertSucceeds(db(live, 'bob').ref(`${G}/votes/p${i}/bob`).set(3));
       await assertSucceeds(db(live, 'bob').ref(`${G}/tags/p${i}/bob`).set(true));
@@ -124,14 +123,15 @@ describe('predictions, votes and tags', () => {
     await assertSucceeds(post('alice', 'p2'));
     await assertFails(db(live, 'alice').ref(`${G}/predictions/p1/text`).set('edited afterwards'));
   });
-  it('a prediction may carry the room marker, and nothing else', async () => {
+  it('a prediction cannot approve itself', async () => {
     await state('PREDICT');
     const send = (uid: string, id: string, extra: object) => db(live, uid).ref(G).update({
       [`predictions/${id}`]: { pid: uid, text: 'a perfectly valid prediction', ts: TS, ...extra }, [`players/${uid}/lastPost`]: TS,
     });
     await assertFails(send('alice', 'p1', { room: 'yes' }));
     await assertFails(send('alice', 'p1', { approved: true }));
-    await assertSucceeds(send('alice', 'p1', { room: true }));
+    await assertFails(send('alice', 'p1', { room: true }));
+    await assertSucceeds(send('alice', 'p1', {}));
     await assertFails(db(live, 'bob').ref(`${G}/restored/p1`).set(true));
   });
   it('vote on others only, change your mind, tag once', async () => {

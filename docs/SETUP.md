@@ -44,7 +44,7 @@ In the humain.au site's `netlify.toml`, with `GAME-SITE` the game site's Netlify
   force = true
 ```
 (One rule is enough: `/*` also matches the bare path. A separate no-slash to slash redirect loops.)
-Don't link to the page from the main site's navigation; the QR code is the entry point.
+Don't link to the page from the main site's navigation; share its address directly.
 
 ## Host panel
 `/predictionengine2027/host`, unlocked with a host word stored only in the database:

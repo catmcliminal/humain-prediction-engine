@@ -1,8 +1,9 @@
+import { brand } from '../brand.config';
 import { config } from '../config';
 import type { Store } from '../data/store';
 import { ANSWER_WINDOW_MS, FEED_PAGE, LEVELS, POST_INTERVAL_MS, PREDICTION_MAX, RATINGS } from '../shared/constants';
 import { loadFlagger } from '../shared/flags';
-import { board, deckCards, mythBusters, newest, phoneState, pointsFor, type BoardItem } from '../shared/game';
+import { board, browse, deckCards, leader, mythBusters, phoneState, pointsFor, type BoardItem, SORTS, type SortKey } from '../shared/game';
 import { cleanPrediction, predictionError } from '../shared/text';
 import type { Answer, StateName, Vote } from '../shared/types';
 import { verdictBuzz } from '../ui/juice';
@@ -13,16 +14,30 @@ import { announce, toast } from '../ui/toast';
 import { $, esc, vibrate } from '../ui/util';
 import { mountJoin } from './join';
 
-type Tab = 'write' | 'vote' | 'mine';
+/** Narrow screens show one panel at a time; wide screens show both. */
+type Panel = 'predict' | 'browse';
+const BROWSE_HASH = '#predictions';
+const SORT_LABEL: Record<SortKey, string> = { new: 'NEWEST', wildest: 'WILDEST', likely: 'MOST LIKELY', torate: 'TO RATE', cyber: 'CYBERBONKERS', mine: 'MINE' };
+const EMPTY: Record<SortKey, string> = {
+  new: 'NO PREDICTIONS YET.', wildest: 'NO PREDICTIONS YET.', likely: 'NO PREDICTIONS YET.',
+  torate: "YOU'VE RATED THEM ALL.", cyber: 'NOTHING TAGGED CYBERBONKERS YET.', mine: 'NOTHING FROM YOU YET.',
+};
+/** Pause after a rating before the next card slides in, so the choice is seen. */
+const ADVANCE_MS = 700;
 
 export function mountPhone(root: HTMLElement, store: Store) {
   const P = {
-    mode: '' as '' | 'join' | 'app',
-    tab: 'write' as Tab, busy: false, solo: null as string | null,
-    shown: new Set<string>(), buzzed: new Set<string>(), limit: FEED_PAGE, lastState: '' as StateName | '',
+    built: false,
+    panel: (location.hash === BROWSE_HASH ? 'browse' : 'predict') as Panel,
+    sort: 'new' as SortKey, one: false, at: 0, busy: false, solo: null as string | null,
+    /** The order on screen is fixed until the view changes, so cards never move under a thumb. */
+    order: null as string[] | null, known: new Set<string>(),
+    buzzed: new Set<string>(), limit: FEED_PAGE, lastState: '' as StateName | '',
     isFlagged: undefined as undefined | ((t: unknown) => boolean),
   };
-  let join: ReturnType<typeof mountJoin> | null = null;
+  let sideJoin: ReturnType<typeof mountJoin> | null = null, popJoin: ReturnType<typeof mountJoin> | null = null;
+  /** A rating a visitor tapped before choosing a nickname; it is sent once they have one. */
+  let wanted: (() => void) | null = null;
   void loadFlagger().then((f) => { P.isFlagged = f; render(); });
 
   function connecting() {
@@ -41,31 +56,76 @@ export function mountPhone(root: HTMLElement, store: Store) {
   }
   const connectTimer = setTimeout(() => { if (!store.ready) connectFailed(); }, config.connectTimeoutMs);
 
+  const player = () => {
+    const p = store.state.players[store.me];
+    return p?.name && store.joinVerdict?.ok ? p : null;
+  };
+
   function buildShell() {
-    P.mode = 'app'; join = null;
+    P.built = true;
     root.innerHTML = `
     <div class="topwrap">
-      <div class="top"><span id="ph-name"></span><span class="score" id="ph-score"></span><button id="sndBtn" aria-pressed="${SFX.on}">${SFX.on ? 'SND ON' : 'SND OFF'}</button></div>
+      <div class="top">
+        <button type="button" class="brandmark px" data-go="predict">PREDICTION <em>ENGINE</em></button>
+        <span id="ph-name"></span><span class="score" id="ph-score" title="Quiz score"></span>
+        <button id="sndBtn" aria-pressed="${SFX.on}">${SFX.on ? 'SND ON' : 'SND OFF'}</button>
+      </div>
       <div id="recon" class="recon px" role="status" hidden>RECONNECTING</div>
     </div>
-    <section class="view" id="v-main"></section>
-    <section class="view" id="v-board" hidden>
-      <div id="v-write">
-        <label class="prefix" for="predInp" style="display:block">IN 2027...</label>
-        <textarea id="predInp" class="inp" maxlength="${PREDICTION_MAX}" placeholder="I predict that..."></textarea>
-        <div class="count" id="count">0/${PREDICTION_MAX}</div>
-        <button class="big" id="fireBtn">FIRE</button>
-        <p class="fired" id="fired"></p>
-      </div>
-      <div id="v-list">
-        <p class="sect" id="listHead"></p>
+    <section class="view" id="v-main" hidden></section>
+    <div class="layout" id="v-app">
+      <aside class="side-panel" id="v-side">
+        <div id="v-guest">
+          <div class="intro">
+            <div class="presents px">${esc(brand.presentsLine)}</div>
+            <h1 class="logo">${esc(brand.title.first)}<span>${esc(brand.title.second)}</span></h1>
+          </div>
+          <div class="march" aria-hidden="true">${[1, 2, 3, 4, 5].map((l) => sprite(l, 4)).join('')}</div>
+          <p class="blurb">2026 was the wildest year of AI developments and hype yet. But what lies ahead? Make your predictions for 2027.</p>
+          <p class="blurb">Then vote on what you think is most likely to take place.</p>
+          <button type="button" class="big skip" data-go="browse">SEE ALL 2027 PREDICTIONS</button>
+          <div id="sidejoin"></div>
+        </div>
+        <div id="v-write" hidden>
+          <label class="prefix" for="predInp" style="display:block">IN 2027...</label>
+          <textarea id="predInp" class="inp" maxlength="${PREDICTION_MAX}" placeholder="I predict that..."></textarea>
+          <div class="count" id="count">0/${PREDICTION_MAX}</div>
+          <button class="big" id="fireBtn">FIRE</button>
+          <button type="button" class="linkbtn px" id="fired" data-go="mine"></button>
+          <button type="button" class="big skip" data-go="browse">SEE ALL 2027 PREDICTIONS</button>
+        </div>
+        <p class="over px" id="v-locked" hidden>LOCKED. SEE YOU IN 2027.</p>
+      </aside>
+      <section class="board" id="v-board" aria-label="Predictions">
+        <button type="button" class="spot" id="spot" hidden></button>
+        <div class="toolbar">
+          <div class="sorts" id="sorts" role="group" aria-label="Sort and filter">${SORTS.map((k) => `<button type="button" data-sort="${k}">${SORT_LABEL[k]}</button>`).join('')}</div>
+          <div class="modes" id="modes" role="group" aria-label="Layout"><button type="button" data-one="">ALL</button><button type="button" data-one="1">ONE BY ONE</button></div>
+        </div>
         <button class="chip px" id="newchip" hidden></button>
-        <ul id="feed" class="plain"></ul>
+        <ul id="feed" class="plain feed"></ul>
+        <div id="deck" hidden>
+          <div id="deckcard"></div>
+          <div class="deck-nav"><button type="button" class="big more" data-step="-1">BACK</button><span class="px" id="deckpos" role="status"></span><button type="button" class="big more" data-step="1">NEXT</button></div>
+          <p class="deck-keys">Keyboard: arrows to move, 1 to 5 to rate, C for CYBERBONKERS.</p>
+        </div>
         <p class="empty px" id="feedEmpty" hidden></p>
         <button class="big more" id="moreBtn" hidden>SHOW MORE</button>
-      </div>
-    </section>
-    <nav class="tabs" id="tabs" aria-label="Game views" hidden>${(['write', 'vote', 'mine'] as Tab[]).map((t) => `<button data-tab="${t}">${t === 'vote' ? 'RATE' : t === 'write' ? 'PREDICT' : t.toUpperCase()}</button>`).join('')}</nav>`;
+      </section>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Game views">${(['predict', 'browse', 'mine'] as const).map((t) => `<button data-go="${t}">${t.toUpperCase()}</button>`).join('')}</nav>
+    <dialog id="joinpop" aria-labelledby="joinpop-h">
+      <button type="button" class="close px" id="popClose">CLOSE</button>
+      <h2 class="px" id="joinpop-h">PICK A NICKNAME TO RATE</h2>
+      <div id="popjoin"></div>
+    </dialog>`;
+    sideJoin = mountJoin($('#sidejoin'), store, 'side');
+    popJoin = mountJoin($('#popjoin'), store, 'pop', () => {
+      $<HTMLDialogElement>('#joinpop').close();
+      const send = wanted; wanted = null; send?.(); render();
+    });
+    $('#popClose').addEventListener('click', () => $<HTMLDialogElement>('#joinpop').close());
+    $<HTMLDialogElement>('#joinpop').addEventListener('close', () => { if (!player()) wanted = null; });
     $('#sndBtn').addEventListener('click', () => {
       SFX.setOn(!SFX.on); SFX.init();
       $('#sndBtn').textContent = SFX.on ? 'SND ON' : 'SND OFF';
@@ -73,17 +133,73 @@ export function mountPhone(root: HTMLElement, store: Store) {
     });
     $('#predInp').addEventListener('input', () => render());
     $('#fireBtn').addEventListener('click', fire);
-    $('#newchip').addEventListener('click', () => { P.shown.clear(); render(); scrollTo({ top: 0 }); });
+    $('#newchip').addEventListener('click', () => { reorder(); render(); toBoardTop(); });
     $('#moreBtn').addEventListener('click', () => { P.limit += FEED_PAGE; render(); });
-    $('#tabs').addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tab]');
-      if (!b) return;
-      P.tab = b.dataset.tab as Tab; P.shown.clear(); P.limit = FEED_PAGE; render(); scrollTo({ top: 0 });
+    $('#sorts').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-sort]');
+      if (b) { P.sort = b.dataset.sort as SortKey; reorder(); render(); toBoardTop(); }
     });
+    $('#modes').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-one]');
+      if (b) { P.one = !!b.dataset.one; render(); }
+    });
+    $('#spot').addEventListener('click', () => {
+      const id = $('#spot').dataset.id!;
+      P.sort = 'wildest'; reorder(); P.one = true; render();
+      P.at = Math.max(0, P.order?.indexOf(id) ?? 0); render();
+    });
+    let touch: { x: number; y: number } | null = null;
+    $('#deck').addEventListener('touchstart', (e) => { touch = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+    $('#deck').addEventListener('touchend', (e) => {
+      if (!touch) return;
+      const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+      touch = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
+    }, { passive: true });
   }
 
+  function reorder() { P.order = null; P.limit = FEED_PAGE; P.at = 0; }
+  const toBoardTop = () => scrollTo({ top: 0 });
+  function step(by: number) {
+    P.at = Math.min(Math.max(0, P.at + by), Math.max(0, (P.order?.length ?? 1) - 1));
+    render();
+  }
+
+  /** Moves between writing and browsing. The address changes too, so Back works and the board can be linked to. */
+  function go(to: Panel | 'mine') {
+    const panel: Panel = to === 'predict' ? 'predict' : 'browse';
+    if (to === 'mine') { P.sort = 'mine'; P.one = false; reorder(); } else if (to === 'browse' && P.sort === 'mine') { P.sort = 'new'; reorder(); }
+    if (panel !== P.panel) {
+      P.panel = panel;
+      history.pushState(history.state, '', panel === 'browse' ? BROWSE_HASH : location.pathname + location.search);
+    }
+    render(); scrollTo({ top: 0 });
+  }
+  addEventListener('popstate', () => { P.panel = location.hash === BROWSE_HASH ? 'browse' : 'predict'; render(); });
+
+  /** Runs a rating now, or asks a visitor for a nickname first. */
+  function rate(send: () => void) {
+    if (player()) { send(); return; }
+    wanted = send;
+    popJoin!.sync();
+    $<HTMLDialogElement>('#joinpop').showModal();
+  }
+  function vote(id: string, v: Vote) {
+    rate(() => {
+      store.vote(id, v).catch((err) => { console.error(err); toast('RATING NOT COUNTED'); });
+      const here = P.at;
+      if (P.one && P.order?.[here] === id) setTimeout(() => { if (P.one && P.at === here) step(1); }, ADVANCE_MS);
+    });
+  }
+  const tag = (id: string) => rate(() => { store.tag(id, !store.state.tags[id]?.[store.me]).catch((err) => { console.error(err); toast('TAG NOT COUNTED'); }); });
+
   root.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+    const t = e.target as HTMLElement;
+    const nav = t.closest<HTMLButtonElement>('button[data-go]');
+    if (nav) { go(nav.dataset.go as Panel | 'mine'); return; }
+    const arrow = t.closest<HTMLButtonElement>('button[data-step]');
+    if (arrow) { step(Number(arrow.dataset.step)); return; }
+    const b = t.closest<HTMLButtonElement>('button[data-act]');
     if (!b || b.disabled) return;
     const { act, id = '', v = '' } = b.dataset;
     SFX.init();
@@ -92,13 +208,20 @@ export function mountPhone(root: HTMLElement, store: Store) {
       if (store.state.cards[id]?.deck === 'arrival') P.solo = id;
       store.answer(id, v as Answer).catch((err) => { console.error(err); toast('TOO LATE, OR NOT SENT'); if (P.solo === id) P.solo = null; render(); });
     } else if (act === 'next') { P.solo = null; scrollTo({ top: 0 }); } else if (act === 'vote') {
-      SFX.blip();
-      store.vote(id, Number(v) as Vote).catch((err) => { console.error(err); toast('RATING NOT COUNTED'); });
+      SFX.blip(); vote(id, Number(v) as Vote);
     } else if (act === 'tag') {
-      SFX.blip();
-      store.tag(id, !store.state.tags[id]?.[store.me]).catch((err) => { console.error(err); toast('TAG NOT COUNTED'); });
+      SFX.blip(); tag(id);
     }
     render();
+  });
+
+  addEventListener('keydown', (e) => {
+    if (!P.built || !P.one || root.hidden || e.metaKey || e.ctrlKey || e.altKey || $('#v-app').hidden) return;
+    if ($<HTMLDialogElement>('#joinpop').open || (e.target as HTMLElement).closest('input, textarea')) return;
+    const id = P.order?.[P.at], x = id ? store.state.preds[id] : undefined;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); return; }
+    if (!id || !x || x.pid === store.me || store.frozen() || !store.canAct()) return;
+    if (/^[1-5]$/.test(e.key)) { SFX.init(); SFX.blip(); vote(id, Number(e.key) as Vote); render(); } else if (e.key.toLowerCase() === 'c') { tag(id); render(); }
   });
 
   async function fire() {
@@ -109,7 +232,7 @@ export function mountPhone(root: HTMLElement, store: Store) {
     if (P.busy || !store.canAct()) return;
     P.busy = true; inp.value = '';
     SFX.init(); SFX.start(); vibrate(30);
-    try { const live = store.inRoom(); await store.submit(text); toast(live ? 'PREDICTION FIRED' : 'SENT. IT SHOWS ONCE APPROVED', live ? undefined : 3000); } catch (err) {
+    try { await store.submit(text); toast('SENT. IT SHOWS ONCE APPROVED', 3000); } catch (err) {
       console.error(err); inp.value = text; toast('NOT SENT. WAIT A MOMENT AND TRY AGAIN', 3000);
     }
     P.busy = false; render();
@@ -204,68 +327,97 @@ export function mountPhone(root: HTMLElement, store: Store) {
 
   function renderBoard(frozen: boolean) {
     const s = store.state;
-    const tab: Tab = frozen && P.tab === 'write' ? 'vote' : P.tab;
-    $('#v-write').hidden = tab !== 'write';
-    $('#v-list').hidden = tab === 'write';
-    for (const b of $('#tabs').querySelectorAll<HTMLButtonElement>('button')) {
-      b.hidden = frozen && b.dataset.tab === 'write';
-      b.classList.toggle('on', b.dataset.tab === tab);
-      b.setAttribute('aria-current', String(b.dataset.tab === tab));
-      if (b.dataset.tab === 'vote') b.textContent = frozen ? 'BOARD' : 'RATE';
+    for (const b of $('#sorts').querySelectorAll<HTMLButtonElement>('button')) {
+      const key = b.dataset.sort as SortKey;
+      b.hidden = (key === 'mine' && !player()) || (key === 'torate' && frozen);
+      b.classList.toggle('on', key === P.sort); b.setAttribute('aria-pressed', String(key === P.sort));
     }
-    if (tab === 'write') {
-      const len = $<HTMLTextAreaElement>('#predInp').value.length;
-      $('#count').textContent = `${len}/${PREDICTION_MAX}`;
-      const wait = Math.ceil(((s.players[store.me]?.lastPost ?? 0) + POST_INTERVAL_MS - store.now()) / 1000);
-      const btn = $<HTMLButtonElement>('#fireBtn');
-      btn.disabled = P.busy || !store.canAct() || wait > 0 || len === 0;
-      btn.textContent = wait > 0 ? `RELOADING... ${wait}s` : 'FIRE';
-      const n = Object.values(s.preds).filter((p) => p.pid === store.me).length;
-      $('#fired').textContent = `YOU HAVE MADE ${n} PREDICTION${n === 1 ? '' : 'S'}`;
-      return;
+    for (const b of $('#modes').querySelectorAll<HTMLButtonElement>('button')) {
+      const on = !!b.dataset.one === P.one;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
     }
-    const all = newest(board(s, P.isFlagged, tab === 'mine' ? store.me : undefined));
-    const list = tab === 'mine' ? all.filter((x) => x.pid === store.me) : all;
-    // New arrivals wait behind a button, so cards never move under a thumb.
-    if (!P.shown.size || tab === 'mine') P.shown = new Set(list.map((x) => x.id));
-    for (const x of list) if (x.pid === store.me) P.shown.add(x.id);
-    const fresh = list.filter((x) => !P.shown.has(x.id)).length;
-    const vis = list.filter((x) => P.shown.has(x.id));
-    $('#listHead').textContent = frozen ? 'LOCKED. SEE YOU IN 2027.' : tab === 'mine' ? `YOUR PREDICTIONS · QUIZ SCORE ${myScore()}` : 'HOW WILD IS IT FOR 2027?';
+    // Nothing is listed until the word filter has loaded.
+    if (!P.isFlagged) return;
+    const everything = board(s, P.isFlagged);
+    const top = leader(everything);
+    $('#spot').hidden = !top || P.one;
+    if (top) {
+      $('#spot').dataset.id = top.id;
+      $('#spot').style.setProperty('--lc', levelColor(top.level!));
+      paint($('#spot'), `${sprite(top.level!, 5)}<span><b class="px">WILDEST SO FAR</b><i>${esc(top.text)}</i><small style="color:${esc(top.color)}">${esc(top.author)}</small></span>`);
+    }
+    const pool = P.sort === 'mine' ? board(s, P.isFlagged, store.me) : everything;
+    const list = browse(pool, P.sort, store.me, (id) => !!s.votes[id]?.[store.me]);
+    const byId = new Map(pool.map((x) => [x.id, x]));
+    if (!P.order?.length || P.sort === 'mine') { P.order = list.map((x) => x.id); P.known = new Set(pool.map((x) => x.id)); }
+    // Your own new prediction goes straight to the top; other people's wait behind the button.
+    for (const x of list) if (x.pid === store.me && !P.known.has(x.id)) { P.order.unshift(x.id); P.known.add(x.id); }
+    P.order = P.order.filter((id) => byId.has(id));
+    const fresh = list.filter((x) => !P.known.has(x.id)).length;
+    const vis = P.order.map((id) => byId.get(id)!);
     $('#newchip').hidden = !fresh;
     $('#newchip').textContent = `${fresh} NEW. TAP TO SHOW`;
-    paintList($('#feed'), vis.slice(0, P.limit).map((x) => ({ id: x.id, html: cardHtml(x, frozen) })));
-    $('#feedEmpty').hidden = list.length > 0;
-    $('#feedEmpty').textContent = tab === 'mine' ? 'NOTHING FROM YOU YET.' : 'NO PREDICTIONS YET.';
-    $('#moreBtn').hidden = vis.length <= P.limit;
+    $('#feed').hidden = P.one;
+    $('#deck').hidden = !P.one || !vis.length;
+    if (P.one) {
+      P.at = Math.min(P.at, Math.max(0, vis.length - 1));
+      const x = vis[P.at];
+      paint($('#deckcard'), x ? cardHtml(x, frozen) : '');
+      $('#deckpos').textContent = vis.length ? `${P.at + 1} OF ${vis.length}` : '';
+      const [back, next] = $('#deck').querySelectorAll<HTMLButtonElement>('button[data-step]');
+      back.disabled = P.at === 0; next.disabled = P.at >= vis.length - 1;
+    } else paintList($('#feed'), vis.slice(0, P.limit).map((x) => ({ id: x.id, html: cardHtml(x, frozen) })));
+    $('#feedEmpty').hidden = vis.length > 0;
+    $('#feedEmpty').textContent = EMPTY[P.sort];
+    $('#moreBtn').hidden = P.one || vis.length <= P.limit;
+  }
+
+  function renderSide(frozen: boolean) {
+    const s = store.state, me = player();
+    $('#v-guest').hidden = !!me;
+    $('#v-write').hidden = !me || frozen;
+    $('#v-locked').hidden = !frozen;
+    $('#sidejoin').hidden = frozen;
+    if (!me) { sideJoin!.sync(); popJoin!.sync(); return; }
+    const len = $<HTMLTextAreaElement>('#predInp').value.length;
+    $('#count').textContent = `${len}/${PREDICTION_MAX}`;
+    const wait = Math.ceil(((s.players[store.me]?.lastPost ?? 0) + POST_INTERVAL_MS - store.now()) / 1000);
+    const btn = $<HTMLButtonElement>('#fireBtn');
+    btn.disabled = P.busy || !store.canAct() || wait > 0 || len === 0;
+    btn.textContent = wait > 0 ? `RELOADING... ${wait}s` : 'FIRE';
+    const n = Object.values(s.preds).filter((p) => p.pid === store.me).length;
+    $('#fired').textContent = n ? `SEE YOUR ${n} PREDICTION${n === 1 ? '' : 'S'}` : '';
   }
 
   function render() {
-    if (!store.ready) { if (P.mode === 'join') join?.sync(); const r = root.querySelector<HTMLElement>('#recon'); if (r) r.hidden = store.connected; return; }
+    if (!store.ready) { const r = root.querySelector<HTMLElement>('#recon'); if (r) r.hidden = store.connected; sideJoin?.sync(); popJoin?.sync(); return; }
     clearTimeout(connectTimer);
-    const me = store.state.players[store.me];
-    if (!me?.name || !store.joinVerdict?.ok) {
-      if (P.mode !== 'join') { P.mode = 'join'; join = mountJoin(root, store); }
-      join!.sync();
-      return;
-    }
-    if (P.mode !== 'app') buildShell();
-    const state = phoneState(store.show(), store.inRoom());
-    if (state !== P.lastState) { P.lastState = state; P.shown.clear(); scrollTo({ top: 0 }); announce(state.replace('_', ' ').toLowerCase()); }
-    paint($('#ph-name'), `${ship(esc(me.color), 2)} <b style="color:${esc(me.color)};font-weight:normal">${esc(me.name)}</b>`);
-    $('#ph-score').textContent = `${myScore()}`;
+    if (!P.built) buildShell();
+    const me = player();
+    // Visitors can always look round; players follow the host only if they opened the room link.
+    const state = phoneState(store.show(), !!me && store.inRoom());
+    if (state !== P.lastState) { P.lastState = state; reorder(); scrollTo({ top: 0 }); announce(state.replace('_', ' ').toLowerCase()); }
+    if (!me && P.sort === 'mine') { P.sort = 'new'; reorder(); }
+    paint($('#ph-name'), me ? `${ship(esc(me.color), 2)} <b style="color:${esc(me.color)};font-weight:normal">${esc(me.name)}</b>` : '');
+    $('#ph-score').textContent = me && myScore() ? `${myScore()}` : '';
     $('#recon').hidden = store.connected;
     const onBoard = state === 'PREDICT' || state === 'FROZEN';
+    root.dataset.panel = onBoard ? P.panel : 'main';
+    root.dataset.guest = me ? '' : '1';
     $('#v-main').hidden = onBoard;
-    $('#v-board').hidden = !onBoard;
+    $('#v-app').hidden = !onBoard;
     $('#tabs').hidden = !onBoard;
-    if (onBoard) renderBoard(state === 'FROZEN');
-    else paint($('#v-main'), mainHtml(state));
+    for (const b of $('#tabs').querySelectorAll<HTMLButtonElement>('button')) {
+      const t = b.dataset.go!, on = t === 'predict' ? P.panel === 'predict' : P.panel === 'browse' && (t === 'mine') === (P.sort === 'mine');
+      b.hidden = t === 'mine' && !me;
+      b.classList.toggle('on', on); b.setAttribute('aria-current', String(on));
+    }
+    if (onBoard) { renderSide(state === 'FROZEN'); renderBoard(state === 'FROZEN'); } else paint($('#v-main'), mainHtml(state));
     buzz(state);
   }
 
   connecting();
   store.on(render);
-  setInterval(() => { if (P.mode === 'app') render(); }, 500);
+  setInterval(() => { if (P.built) render(); }, 500);
   return { connectFailed };
 }
